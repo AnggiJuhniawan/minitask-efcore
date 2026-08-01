@@ -1,0 +1,15 @@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(Layout.MainLayout)">
+            <div class="p-5 text-center">
+                <h2>Halaman Tidak Ditemukan (404)</h2>
+                <p>Maaf, halaman yang Anda cari tidak ada.</p>
+                <a href="/" class="btn btn-primary mt-3">Kembali ke Dashboard</a>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

@@ -1,0 +1,199 @@
+@page "/transfer"
+@inject BankingService BankingService
+@rendermode InteractiveServer
+
+<div class="mb-4">
+    <h2 class="fw-bold mb-1">Transaksi Transfer Dana</h2>
+    <p class="text-muted mb-0">Transfer antar rekening dengan proteksi Atomicity Transaction & Idempotency</p>
+</div>
+
+@if (!string.IsNullOrEmpty(alertMessage))
+{
+    <div class="alert @alertClass alert-dismissible fade show" role="alert">
+        @alertMessage
+        <button type="button" class="btn-close" @onclick="() => alertMessage = null"></button>
+    </div>
+}
+
+<div class="row g-4">
+    <div class="col-md-7">
+        <div class="card card-custom p-4">
+            <h5 class="fw-bold mb-3"><i class="fa-solid fa-paper-plane text-primary me-2"></i>Form Transfer Internal</h5>
+            
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Rekening Pengirim (Source Account)</label>
+                <select class="form-select" @bind="sourceAccNum">
+                    <option value="">-- Pilih Rekening Pengirim --</option>
+                    @if (accounts != null)
+                    {
+                        @foreach (var a in accounts)
+                        {
+                            <option value="@a.AccountNumber">@a.AccountNumber - @a.Customer?.Name (Saldo: Rp @a.Balance.ToString("N2"))</option>
+                        }
+                    }
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Rekening Penerima (Destination Account)</label>
+                <select class="form-select" @bind="destAccNum">
+                    <option value="">-- Pilih Rekening Penerima --</option>
+                    @if (accounts != null)
+                    {
+                        @foreach (var a in accounts)
+                        {
+                            <option value="@a.AccountNumber">@a.AccountNumber - @a.Customer?.Name</option>
+                        }
+                    }
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Nominal Transfer (Rp)</label>
+                <div class="input-group">
+                    <span class="input-group-text">Rp</span>
+                    <input type="number" class="form-control" @bind="transferAmount" min="10000" step="50000" />
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Nama Pengirim (Actor Audit)</label>
+                <input type="text" class="form-control" @bind="actorName" placeholder="Contoh: CUSTOMER_BUDI" />
+            </div>
+
+            <div class="d-grid mt-4">
+                <button class="btn btn-primary btn-lg" @onclick="ExecuteTransfer" disabled="@isProcessing">
+                    @if (isProcessing)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2"></span>
+                        <span>Memproses Transfer...</span>
+                    }
+                    else
+                    {
+                        <span><i class="fa-solid fa-check-circle me-1"></i> Kirim Transfer Sekarang</span>
+                    }
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-5">
+        <div class="card card-custom p-4 bg-primary text-white">
+            <h5 class="fw-bold mb-3"><i class="fa-solid fa-shield-halved me-2"></i>Keamanan Transaksi EF Core</h5>
+            <ul class="list-unstyled mb-0 d-flex flex-column gap-3">
+                <li class="d-flex align-items-start gap-2">
+                    <i class="fa-solid fa-circle-check fs-5 mt-1 text-info"></i>
+                    <div>
+                        <strong>Database Transaction (Atomicity)</strong>
+                        <div class="small opacity-75">Debit pengirim & credit penerima dijamin sukses bersama atau otomatis di-rollback total.</div>
+                    </div>
+                </li>
+                <li class="d-flex align-items-start gap-2">
+                    <i class="fa-solid fa-key fs-5 mt-1 text-info"></i>
+                    <div>
+                        <strong>Idempotency Key Protection</strong>
+                        <div class="small opacity-75">Mencegah terjadinya saldo berkurang dua kali akibat retry atau double-click.</div>
+                    </div>
+                </li>
+                <li class="d-flex align-items-start gap-2">
+                    <i class="fa-solid fa-lock fs-5 mt-1 text-info"></i>
+                    <div>
+                        <strong>Optimistic Concurrency (RowVersion)</strong>
+                        <div class="small opacity-75">Mendeteksi jika saldo diubah oleh transaksi lain secara bersamaan.</div>
+                    </div>
+                </li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Account>? accounts;
+
+    private string sourceAccNum = "";
+    private string destAccNum = "";
+    private decimal transferAmount = 250000m;
+    private string actorName = "CUSTOMER_USER";
+
+    private bool isProcessing = false;
+    private string? alertMessage;
+    private string alertClass = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAccounts();
+    }
+
+    private async Task LoadAccounts()
+    {
+        accounts = await BankingService.GetAllAccountsWithCustomerAsync();
+        if (accounts.Count >= 2)
+        {
+            sourceAccNum = accounts[0].AccountNumber;
+            destAccNum = accounts[1].AccountNumber;
+        }
+    }
+
+    private async Task ExecuteTransfer()
+    {
+        if (string.IsNullOrEmpty(sourceAccNum) || string.IsNullOrEmpty(destAccNum))
+        {
+            ShowAlert("Pilih rekening pengirim dan penerima.", "alert-warning");
+            return;
+        }
+
+        if (sourceAccNum == destAccNum)
+        {
+            ShowAlert("Rekening pengirim dan penerima tidak boleh sama.", "alert-warning");
+            return;
+        }
+
+        if (transferAmount <= 0)
+        {
+            ShowAlert("Nominal transfer harus lebih besar dari 0.", "alert-warning");
+            return;
+        }
+
+        isProcessing = true;
+        alertMessage = null;
+
+        try
+        {
+            string idempotencyKey = $"TRF-WEB-{Guid.NewGuid().ToString().Substring(0, 8)}";
+            Guid correlationId = Guid.NewGuid();
+
+            bool ok = await BankingService.ExecuteTransferAsync(
+                sourceAccNum: sourceAccNum,
+                destAccNum: destAccNum,
+                amount: transferAmount,
+                idempotencyKey: idempotencyKey,
+                actor: string.IsNullOrWhiteSpace(actorName) ? "WEB_USER" : actorName.Trim(),
+                correlationId: correlationId
+            );
+
+            if (ok)
+            {
+                ShowAlert($"[SUKSES] Transfer Rp {transferAmount:N2} dari {sourceAccNum} ke {destAccNum} berhasil dikirim!", "alert-success");
+                await LoadAccounts();
+            }
+            else
+            {
+                ShowAlert($"[GAGAL] Transaksi transfer tidak dapat diproses. Seluruh perubahan di-rollback.", "alert-danger");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowAlert($"[ERROR] Transaksi gagal: {ex.Message}", "alert-danger");
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private void ShowAlert(string msg, string cssClass)
+    {
+        alertMessage = msg;
+        alertClass = cssClass;
+    }
+}

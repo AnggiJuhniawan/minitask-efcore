@@ -1,0 +1,161 @@
+@page "/ledger"
+@inject BankingService BankingService
+@rendermode InteractiveServer
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="fw-bold mb-1">Mutasi Rekening (Ledger Entries)</h2>
+        <p class="text-muted mb-0">Baca histori mutasi rekening dengan teknik Pagination EF Core (`Skip` & `Take` SQL Query)</p>
+    </div>
+</div>
+
+<div class="card card-custom p-4 mb-4">
+    <div class="row g-3 align-items-end">
+        <div class="col-md-5">
+            <label class="form-label fw-semibold">Pilih Nomor Rekening</label>
+            <select class="form-select" @bind="selectedAccountNumber" @bind:after="OnAccountChanged">
+                <option value="">-- Pilih Rekening --</option>
+                @if (accounts != null)
+                {
+                    @foreach (var a in accounts)
+                    {
+                        <option value="@a.AccountNumber">@a.AccountNumber - @a.Customer?.Name</option>
+                    }
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label fw-semibold">Jumlah Per Halaman (Page Size)</label>
+            <select class="form-select" @bind="pageSize" @bind:after="OnPageSizeChanged">
+                <option value="3">3 Data</option>
+                <option value="5">5 Data</option>
+                <option value="10">10 Data</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<div class="card card-custom p-4">
+    <h5 class="fw-bold mb-3">
+        Riwayat Mutasi 
+        @if (!string.IsNullOrEmpty(selectedAccountNumber))
+        {
+            <span class="text-primary">(@selectedAccountNumber)</span>
+        }
+    </h5>
+
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr class="text-muted">
+                    <th>TANGGAL & WAKTU</th>
+                    <th>TIPE MUTASI</th>
+                    <th>JUMLAH (RP)</th>
+                    <th>KETERANGAN</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (ledgerEntries == null)
+                {
+                    <tr><td colspan="4" class="text-center py-4">Pilih rekening untuk melihat mutasi...</td></tr>
+                }
+                else if (!ledgerEntries.Any())
+                {
+                    <tr><td colspan="4" class="text-center py-4 text-muted">Belum ada mutasi transaksi pada rekening ini.</td></tr>
+                }
+                else
+                {
+                    @foreach (var l in ledgerEntries)
+                    {
+                        bool isDebit = l.Amount < 0;
+                        <tr>
+                            <td>@l.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                            <td>
+                                <span class="badge @(isDebit ? "bg-danger" : "bg-success") px-3 py-2">
+                                    @(isDebit ? "DEBIT (KELUAR)" : "CREDIT (MASUK)")
+                                </span>
+                            </td>
+                            <td class="fw-bold @(isDebit ? "text-danger" : "text-success")">
+                                @(isDebit ? "-" : "+") Rp @Math.Abs(l.Amount).ToString("N2")
+                            </td>
+                            <td>@l.Description</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Pagination Controls -->
+    @if (ledgerEntries != null && ledgerEntries.Any())
+    {
+        <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+            <div class="text-muted small">
+                Menampilkan Halaman <strong>@currentPage</strong>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-outline-primary" @onclick="PreviousPage" disabled="@(currentPage <= 1)">
+                    <i class="fa-solid fa-chevron-left me-1"></i> Sebelumnya
+                </button>
+                <button class="btn btn-outline-primary" @onclick="NextPage" disabled="@(ledgerEntries.Count < pageSize)">
+                    Berikutnya <i class="fa-solid fa-chevron-right ms-1"></i>
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Account>? accounts;
+    private List<LedgerEntry>? ledgerEntries;
+
+    private string selectedAccountNumber = "";
+    private int currentPage = 1;
+    private int pageSize = 5;
+
+    protected override async Task OnInitializedAsync()
+    {
+        accounts = await BankingService.GetAllAccountsWithCustomerAsync();
+        if (accounts.Any())
+        {
+            selectedAccountNumber = accounts[0].AccountNumber;
+            await LoadLedger();
+        }
+    }
+
+    private async Task OnAccountChanged()
+    {
+        currentPage = 1;
+        await LoadLedger();
+    }
+
+    private async Task OnPageSizeChanged()
+    {
+        currentPage = 1;
+        await LoadLedger();
+    }
+
+    private async Task LoadLedger()
+    {
+        if (string.IsNullOrEmpty(selectedAccountNumber)) return;
+        ledgerEntries = await BankingService.GetLedgerEntriesPagedAsync(selectedAccountNumber, currentPage, pageSize);
+    }
+
+    private async Task PreviousPage()
+    {
+        if (currentPage > 1)
+        {
+            currentPage--;
+            await LoadLedger();
+        }
+    }
+
+    private async Task NextPage()
+    {
+        if (ledgerEntries != null && ledgerEntries.Count == pageSize)
+        {
+            currentPage++;
+            await LoadLedger();
+        }
+    }
+}

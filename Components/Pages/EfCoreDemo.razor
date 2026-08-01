@@ -1,0 +1,172 @@
+@page "/demo"
+@inject BankingService BankingService
+@inject IDbContextFactory<BankingDbContext> DbFactory
+@rendermode InteractiveServer
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="fw-bold mb-1">EF Core Feature Demos</h2>
+        <p class="text-muted mb-0">Simulasi dan log fitur ORM EF Core (Change Tracking, Projection, Transaction, Idempotency, Audit Trail)</p>
+    </div>
+    <button class="btn btn-warning fw-semibold" @onclick="RunDemos" disabled="@isRunning">
+        @if (isRunning)
+        {
+            <span class="spinner-border spinner-border-sm me-2"></span>
+            <span>Menjalankan Demo...</span>
+        }
+        else
+        {
+            <span><i class="fa-solid fa-play me-1"></i> Jalankan Semua Demo (Demo 1 - 7)</span>
+        }
+    </button>
+</div>
+
+<div class="row g-4">
+    <!-- Log Output Terminal -->
+    <div class="col-md-12">
+        <div class="card card-custom p-4 bg-dark text-light font-monospace" style="min-height: 450px; max-height: 600px; overflow-y: auto;">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom border-secondary">
+                <span class="text-success"><i class="fa-solid fa-terminal me-2"></i>EF Core Output Console Log</span>
+                @if (logs.Any())
+                {
+                    <button class="btn btn-sm btn-outline-light" @onclick="ClearLogs">Clear Log</button>
+                }
+            </div>
+            @if (!logs.Any() && !isRunning)
+            {
+                <div class="text-secondary py-5 text-center font-sans-serif">
+                    <i class="fa-solid fa-code-branch fs-1 mb-3"></i>
+                    <p>Klik tombol <strong>"Jalankan Semua Demo"</strong> di atas untuk memicu simulasi EF Core di database.</p>
+                </div>
+            }
+            else
+            {
+                @foreach (var log in logs)
+                {
+                    <div class="mb-1 text-break">@log</div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<string> logs = new();
+    private bool isRunning = false;
+
+    private void ClearLogs()
+    {
+        logs.Clear();
+    }
+
+    private void AddLog(string text)
+    {
+        logs.Add(text);
+        StateHasChanged();
+    }
+
+    private async Task RunDemos()
+    {
+        isRunning = true;
+        logs.Clear();
+
+        try
+        {
+            AddLog("==========================================================================");
+            AddLog("       BOOTCAMP BANKING: ENTITY FRAMEWORK CORE WEB DEMO SIMULATOR        ");
+            AddLog("==========================================================================");
+
+            using var db = await DbFactory.CreateDbContextAsync();
+            await db.Database.EnsureDeletedAsync();
+            await db.Database.EnsureCreatedAsync();
+            AddLog("[1] Database 'MiniBankingDb' sukses diinisialisasi & seeded data.");
+
+            var demoService = new BankingService(DbFactory);
+
+            // DEMO 1
+            AddLog("\n==========================================================================");
+            AddLog("[2] DEMO 1: CHANGE TRACKING VS ASNOTRACKING");
+            AddLog("==========================================================================");
+            var budi = await db.Accounts.SingleAsync(a => a.AccountNumber == "1000000001");
+            AddLog($"--> Saldo awal Budi (Tracking): Rp{budi.Balance:N2}");
+            budi.Balance += 50000m;
+            AddLog($"--> Status tracker EF Core setelah modifikasi: {db.Entry(budi).State}");
+            await db.SaveChangesAsync();
+            AddLog("--> Changes saved successfully to SQL Server.");
+
+            var sitiNoTrack = await db.Accounts.AsNoTracking().SingleAsync(a => a.AccountNumber == "1000000002");
+            AddLog($"\n--> Saldo awal Siti (AsNoTracking): Rp{sitiNoTrack.Balance:N2}");
+            sitiNoTrack.Balance += 100000m;
+            AddLog($"--> Status tracker EF Core AsNoTracking: {db.Entry(sitiNoTrack).State}");
+            int rows = await db.SaveChangesAsync();
+            AddLog($"--> Baris ter-update di DB: {rows} (Seharusnya 0 karena Detached)");
+
+            // DEMO 2
+            AddLog("\n==========================================================================");
+            AddLog("[3] DEMO 2: PROJECTION (SELECT DTO)");
+            AddLog("==========================================================================");
+            var summaries = await demoService.GetAccountSummariesAsync();
+            foreach (var s in summaries)
+            {
+                AddLog($"- Rekening: {s.AccountNumber} | Nama: {s.OwnerName} | Saldo: Rp{s.Balance:N2} | Status: {s.Status}");
+            }
+
+            // DEMO 3
+            AddLog("\n==========================================================================");
+            AddLog("[4] DEMO 3: TRANSAKSI TRANSFER ATOMIK (SUCCESS PATH)");
+            AddLog("==========================================================================");
+            string key1 = "TRF-DEMO-001";
+            Guid corr1 = Guid.NewGuid();
+            bool trfOk = await demoService.ExecuteTransferAsync("1000000001", "1000000002", 1000000m, key1, "CUSTOMER_BUDI", corr1);
+            AddLog($"--> Hasil Transfer Rp1.000.000: {(trfOk ? "SUKSES" : "GAGAL")}");
+
+            // DEMO 4
+            AddLog("\n==========================================================================");
+            AddLog("[5] DEMO 4: IDEMPOTENCY PROTECTION (DOUBLE CLICK TEST)");
+            AddLog("==========================================================================");
+            bool trfOk2 = await demoService.ExecuteTransferAsync("1000000001", "1000000002", 1000000m, key1, "CUSTOMER_BUDI", corr1);
+            AddLog($"--> Transfer ulang dengan Key yang SAMA: {(trfOk2 ? "SUKSES (Diproteksi Idempotensi)" : "GAGAL")}");
+
+            // DEMO 5
+            AddLog("\n==========================================================================");
+            AddLog("[6] DEMO 5: TRANSAKSI ROLLBACK ON FAILURE");
+            AddLog("==========================================================================");
+            bool trfFail = await demoService.ExecuteTransferAsync("1000000001", "1000000002", 10000000m, "TRF-DEMO-002", "CUSTOMER_BUDI", Guid.NewGuid());
+            AddLog($"--> Transfer Rp10.000.000 (Saldo Tidak Cukup): {(trfFail ? "SUKSES" : "GAGAL (Rollback Berhasil)")}");
+
+            // DEMO 6
+            AddLog("\n==========================================================================");
+            AddLog("[7] DEMO 6: PAGINATION (PAGED QUERY)");
+            AddLog("==========================================================================");
+            var page1 = await demoService.GetLedgerEntriesPagedAsync("1000000001", 1, 3);
+            AddLog($"--> Halaman 1 Mutasi Rekening 1000000001 ({page1.Count} data teratas):");
+            foreach (var e in page1)
+            {
+                AddLog($"   * {e.CreatedAt.ToLocalTime():HH:mm:ss} | Amount: Rp{e.Amount:N2} | {e.Description}");
+            }
+
+            // DEMO 7
+            AddLog("\n==========================================================================");
+            AddLog("[8] DEMO 7: AUDIT TRAIL LOGS");
+            AddLog("==========================================================================");
+            using var freshDb = await DbFactory.CreateDbContextAsync();
+            var audits = await freshDb.AuditEvents.AsNoTracking().OrderByDescending(a => a.Timestamp).ToListAsync();
+            foreach (var a in audits)
+            {
+                AddLog($"- [{a.Timestamp.ToLocalTime():HH:mm:ss}] Actor: {a.Actor} | Action: {a.Action} | Result: {a.Result}");
+            }
+
+            AddLog("\n==========================================================================");
+            AddLog("                       DEMO SELESAI DENGAN SUKSES                         ");
+            AddLog("==========================================================================");
+        }
+        catch (Exception ex)
+        {
+            AddLog($"[ERROR] Demo gagal: {ex.Message}");
+        }
+        finally
+        {
+            isRunning = false;
+        }
+    }
+}

@@ -1,0 +1,293 @@
+@page "/accounts"
+@inject BankingService BankingService
+@rendermode InteractiveServer
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="fw-bold mb-1">Manajemen Rekening</h2>
+        <p class="text-muted mb-0">Buka rekening baru, atur status, dan top-up saldo (Account CRUD)</p>
+    </div>
+    <button class="btn btn-success" @onclick="OpenAddModal">
+        <i class="fa-solid fa-plus-circle me-1"></i> Buka Rekening Baru
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(alertMessage))
+{
+    <div class="alert @alertClass alert-dismissible fade show" role="alert">
+        @alertMessage
+        <button type="button" class="btn-close" @onclick="() => alertMessage = null"></button>
+    </div>
+}
+
+<div class="card card-custom p-4">
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr class="text-muted">
+                    <th>NO REKENING</th>
+                    <th>PEMILIK NASABAH</th>
+                    <th>SALDO</th>
+                    <th>STATUS</th>
+                    <th class="text-end">AKSI</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (accounts == null)
+                {
+                    <tr><td colspan="5" class="text-center py-4">Memuat data rekening...</td></tr>
+                }
+                else if (!accounts.Any())
+                {
+                    <tr><td colspan="5" class="text-center py-4 text-muted">Belum ada rekening terdaftar.</td></tr>
+                }
+                else
+                {
+                    @foreach (var a in accounts)
+                    {
+                        <tr>
+                            <td class="fw-bold">@a.AccountNumber</td>
+                            <td>@a.Customer?.Name</td>
+                            <td class="fw-bold text-primary">Rp @a.Balance.ToString("N2")</td>
+                            <td>
+                                <span class="@GetStatusBadgeClass(a.Status)">@a.Status</span>
+                            </td>
+                            <td class="text-end">
+                                <button class="btn btn-sm btn-outline-success me-1" @onclick="() => OpenTopUpModal(a)">
+                                    <i class="fa-solid fa-money-bill-transfer"></i> Top-Up
+                                </button>
+                                <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => OpenStatusModal(a)">
+                                    <i class="fa-solid fa-sliders"></i> Status
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAccount(a.AccountNumber)">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Buka Rekening -->
+@if (showAddModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content card-custom p-2">
+                <div class="modal-header border-0">
+                    <h5 class="modal-title fw-bold">Buka Rekening Baru</h5>
+                    <button type="button" class="btn-close" @onclick="() => showAddModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Pilih Nasabah Pemilik</label>
+                        <select class="form-select" @bind="selectedCustomerId">
+                            <option value="">-- Pilih Nasabah --</option>
+                            @if (customers != null)
+                            {
+                                @foreach (var c in customers)
+                                {
+                                    <option value="@c.Id">@c.Name (@c.Email)</option>
+                                }
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Nomor Rekening</label>
+                        <input type="text" class="form-control" @bind="inputAccNum" placeholder="Contoh: 1000000003" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Saldo Awal (Rp)</label>
+                        <input type="number" class="form-control" @bind="inputBalance" min="0" step="10000" />
+                    </div>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-light" @onclick="() => showAddModal = false">Batal</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveNewAccount">Buka Rekening</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal Top Up -->
+@if (showTopUpModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content card-custom p-2">
+                <div class="modal-header border-0">
+                    <h5 class="modal-title fw-bold">Top-Up Saldo (Rekening: @targetAccNum)</h5>
+                    <button type="button" class="btn-close" @onclick="() => showTopUpModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Jumlah Setor Saldo (Rp)</label>
+                        <input type="number" class="form-control" @bind="topUpAmount" min="10000" step="50000" />
+                    </div>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-light" @onclick="() => showTopUpModal = false">Batal</button>
+                    <button type="button" class="btn btn-success" @onclick="ProcessTopUp">Setor Saldo</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal Ubah Status -->
+@if (showStatusModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content card-custom p-2">
+                <div class="modal-header border-0">
+                    <h5 class="modal-title fw-bold">Ubah Status Rekening (@targetAccNum)</h5>
+                    <button type="button" class="btn-close" @onclick="() => showStatusModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Status Rekening Baru</label>
+                        <select class="form-select" @bind="newStatus">
+                            <option value="ACTIVE">ACTIVE</option>
+                            <option value="BLOCKED">BLOCKED</option>
+                            <option value="CLOSED">CLOSED</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-light" @onclick="() => showStatusModal = false">Batal</button>
+                    <button type="button" class="btn btn-primary" @onclick="ProcessStatusChange">Simpan Status</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Account>? accounts;
+    private List<Customer>? customers;
+
+    private bool showAddModal = false;
+    private bool showTopUpModal = false;
+    private bool showStatusModal = false;
+
+    private string selectedCustomerId = "";
+    private string inputAccNum = "";
+    private decimal inputBalance = 500000m;
+
+    private string targetAccNum = "";
+    private decimal topUpAmount = 100000m;
+    private string newStatus = "ACTIVE";
+
+    private string? alertMessage;
+    private string alertClass = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        accounts = await BankingService.GetAllAccountsWithCustomerAsync();
+        customers = await BankingService.GetAllCustomersAsync();
+    }
+
+    private void OpenAddModal()
+    {
+        selectedCustomerId = customers?.FirstOrDefault()?.Id.ToString() ?? "";
+        inputAccNum = $"100000000{Random.Shared.Next(3, 99)}";
+        inputBalance = 500000m;
+        showAddModal = true;
+    }
+
+    private async Task SaveNewAccount()
+    {
+        if (string.IsNullOrEmpty(selectedCustomerId) || !Guid.TryParse(selectedCustomerId, out Guid custId))
+        {
+            ShowAlert("Pilih nasabah terlebih dahulu.", "alert-warning");
+            return;
+        }
+
+        try
+        {
+            await BankingService.CreateAccountAsync(custId, inputAccNum.Trim(), inputBalance);
+            ShowAlert($"Rekening '{inputAccNum}' berhasil dibuat.", "alert-success");
+            showAddModal = false;
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            ShowAlert($"Gagal membuka rekening: {ex.Message}", "alert-danger");
+        }
+    }
+
+    private void OpenTopUpModal(Account account)
+    {
+        targetAccNum = account.AccountNumber;
+        topUpAmount = 100000m;
+        showTopUpModal = true;
+    }
+
+    private async Task ProcessTopUp()
+    {
+        try
+        {
+            bool ok = await BankingService.DepositBalanceAsync(targetAccNum, topUpAmount);
+            if (ok) ShowAlert($"Setor saldo Rp{topUpAmount:N2} ke {targetAccNum} berhasil.", "alert-success");
+            else ShowAlert("Rekening tidak ditemukan.", "alert-danger");
+
+            showTopUpModal = false;
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            ShowAlert($"Top-Up gagal: {ex.Message}", "alert-danger");
+        }
+    }
+
+    private void OpenStatusModal(Account account)
+    {
+        targetAccNum = account.AccountNumber;
+        newStatus = account.Status;
+        showStatusModal = true;
+    }
+
+    private async Task ProcessStatusChange()
+    {
+        bool ok = await BankingService.UpdateAccountStatusAsync(targetAccNum, newStatus);
+        if (ok) ShowAlert($"Status rekening '{targetAccNum}' diubah menjadi '{newStatus}'.", "alert-success");
+        else ShowAlert("Rekening tidak ditemukan.", "alert-danger");
+
+        showStatusModal = false;
+        await LoadData();
+    }
+
+    private async Task DeleteAccount(string accNum)
+    {
+        bool ok = await BankingService.DeleteAccountAsync(accNum);
+        if (ok) ShowAlert($"Rekening '{accNum}' berhasil dihapus.", "alert-success");
+        else ShowAlert("Rekening tidak ditemukan.", "alert-danger");
+        await LoadData();
+    }
+
+    private string GetStatusBadgeClass(string status)
+    {
+        return status switch
+        {
+            "ACTIVE" => "badge-status-active",
+            "BLOCKED" => "badge-status-blocked",
+            _ => "badge-status-closed"
+        };
+    }
+
+    private void ShowAlert(string msg, string cssClass)
+    {
+        alertMessage = msg;
+        alertClass = cssClass;
+    }
+}

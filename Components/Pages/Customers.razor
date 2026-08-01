@@ -1,0 +1,200 @@
+@page "/customers"
+@inject BankingService BankingService
+@rendermode InteractiveServer
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="fw-bold mb-1">Manajemen Nasabah</h2>
+        <p class="text-muted mb-0">Kelola data nasabah (Customer CRUD) menggunakan EF Core</p>
+    </div>
+    <button class="btn btn-primary" @onclick="OpenAddModal">
+        <i class="fa-solid fa-user-plus me-1"></i> Tambah Nasabah
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(alertMessage))
+{
+    <div class="alert @alertClass alert-dismissible fade show" role="alert">
+        @alertMessage
+        <button type="button" class="btn-close" @onclick="() => alertMessage = null"></button>
+    </div>
+}
+
+<div class="card card-custom p-4">
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr class="text-muted">
+                    <th>ID NASABAH</th>
+                    <th>NAMA LENGKAP</th>
+                    <th>EMAIL</th>
+                    <th>JUMLAH REKENING</th>
+                    <th class="text-end">AKSI</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (customers == null)
+                {
+                    <tr><td colspan="5" class="text-center py-4">Memuat data nasabah...</td></tr>
+                }
+                else if (!customers.Any())
+                {
+                    <tr><td colspan="5" class="text-center py-4 text-muted">Belum ada nasabah terdaftar.</td></tr>
+                }
+                else
+                {
+                    @foreach (var c in customers)
+                    {
+                        <tr>
+                            <td class="small text-muted font-monospace">@c.Id</td>
+                            <td class="fw-semibold">@c.Name</td>
+                            <td>@c.Email</td>
+                            <td>
+                                <span class="badge bg-secondary rounded-pill">@c.Accounts.Count Rekening</span>
+                            </td>
+                            <td class="text-end">
+                                <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => OpenEditModal(c)">
+                                    <i class="fa-solid fa-pen-to-square"></i> Edit
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteCustomer(c.Id)">
+                                    <i class="fa-solid fa-trash"></i> Hapus
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Form Tambah / Edit Customer -->
+@if (showModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content card-custom p-2">
+                <div class="modal-header border-0">
+                    <h5 class="modal-title fw-bold">@(isEdit ? "Edit Data Nasabah" : "Tambah Nasabah Baru")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Nama Lengkap</label>
+                        <input type="text" class="form-control" @bind="inputName" placeholder="Contoh: Alex Wijaya" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Alamat Email</label>
+                        <input type="email" class="form-control" @bind="inputEmail" placeholder="Contoh: alex@domain.com" />
+                    </div>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-light" @onclick="CloseModal">Batal</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveCustomer">Simpan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Customer>? customers;
+    private bool showModal = false;
+    private bool isEdit = false;
+    private Guid editingId;
+    private string inputName = "";
+    private string inputEmail = "";
+
+    private string? alertMessage;
+    private string alertClass = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCustomers();
+    }
+
+    private async Task LoadCustomers()
+    {
+        customers = await BankingService.GetAllCustomersAsync();
+    }
+
+    private void OpenAddModal()
+    {
+        isEdit = false;
+        inputName = "";
+        inputEmail = "";
+        showModal = true;
+    }
+
+    private void OpenEditModal(Customer customer)
+    {
+        isEdit = true;
+        editingId = customer.Id;
+        inputName = customer.Name;
+        inputEmail = customer.Email;
+        showModal = true;
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+    }
+
+    private async Task SaveCustomer()
+    {
+        if (string.IsNullOrWhiteSpace(inputName) || string.IsNullOrWhiteSpace(inputEmail))
+        {
+            ShowAlert("Nama dan Email tidak boleh kosong.", "alert-warning");
+            return;
+        }
+
+        try
+        {
+            if (isEdit)
+            {
+                bool ok = await BankingService.UpdateCustomerAsync(editingId, inputName.Trim(), inputEmail.Trim());
+                if (ok) ShowAlert("Data nasabah berhasil diperbarui.", "alert-success");
+                else ShowAlert("Gagal memperbarui data nasabah.", "alert-danger");
+            }
+            else
+            {
+                var newCust = await BankingService.CreateCustomerAsync(inputName.Trim(), inputEmail.Trim());
+                ShowAlert($"Nasabah '{newCust.Name}' berhasil dibuat.", "alert-success");
+            }
+
+            CloseModal();
+            await LoadCustomers();
+        }
+        catch (Exception ex)
+        {
+            ShowAlert($"Error: {ex.Message}", "alert-danger");
+        }
+    }
+
+    private async Task DeleteCustomer(Guid id)
+    {
+        try
+        {
+            bool ok = await BankingService.DeleteCustomerAsync(id);
+            if (ok)
+            {
+                ShowAlert("Nasabah berhasil dihapus.", "alert-success");
+                await LoadCustomers();
+            }
+            else
+            {
+                ShowAlert("Nasabah tidak ditemukan.", "alert-danger");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowAlert($"Gagal menghapus nasabah: {ex.Message}", "alert-danger");
+        }
+    }
+
+    private void ShowAlert(string msg, string cssClass)
+    {
+        alertMessage = msg;
+        alertClass = cssClass;
+    }
+}

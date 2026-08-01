@@ -1,0 +1,43 @@
+<div class="sidebar d-flex flex-column flex-shrink-0 p-3">
+    <a href="/" class="d-flex align-items-center mb-3 mb-md-0 me-md-auto text-white text-decoration-none px-2 py-2">
+        <i class="fa-solid fa-building-columns text-primary fs-3 me-2"></i>
+        <span class="fs-5 fw-bold">MiniBanking EF</span>
+    </a>
+    <hr class="border-secondary my-3">
+    <ul class="nav nav-pills flex-column mb-auto">
+        <li class="nav-item">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <i class="fa-solid fa-chart-pie me-2"></i> Dashboard
+            </NavLink>
+        </li>
+        <li>
+            <NavLink class="nav-link" href="customers">
+                <i class="fa-solid fa-users me-2"></i> Nasabah (CRUD)
+            </NavLink>
+        </li>
+        <li>
+            <NavLink class="nav-link" href="accounts">
+                <i class="fa-solid fa-wallet me-2"></i> Rekening (CRUD)
+            </NavLink>
+        </li>
+        <li>
+            <NavLink class="nav-link" href="transfer">
+                <i class="fa-solid fa-paper-plane me-2"></i> Transfer Dana
+            </NavLink>
+        </li>
+        <li>
+            <NavLink class="nav-link" href="ledger">
+                <i class="fa-solid fa-receipt me-2"></i> Mutasi Ledger
+            </NavLink>
+        </li>
+        <li>
+            <NavLink class="nav-link" href="demo">
+                <i class="fa-solid fa-code me-2"></i> EF Core Demo
+            </NavLink>
+        </li>
+    </ul>
+    <hr class="border-secondary my-3">
+    <div class="px-3 py-2 text-muted small">
+        <i class="fa-solid fa-database text-success me-1"></i> SQL Server Connected
+    </div>
+</div>

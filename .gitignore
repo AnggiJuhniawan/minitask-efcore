@@ -1,0 +1,10 @@
+## Visual Studio & Build artifacts
+.vs/
+bin/
+obj/
+*.db
+*.log
+*.user
+*.suo
+.idea/
+.vscode/
